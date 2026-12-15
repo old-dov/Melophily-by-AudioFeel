@@ -555,18 +555,24 @@ class _PlayerPageState extends State<PlayerPage> {
                           constraints.maxHeight < 150 ? 12.0 : 15.0;
                       final bodySize =
                           constraints.maxHeight < 150 ? 10.0 : 12.0;
+                      // Under ~100 px (small window, selector row above) even the
+                      // small logo does not fit: the words are enough.
+                      final showLogo = constraints.maxHeight >= 100;
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Opacity(
-                                opacity: 0.92,
-                                child: _brandLogo(height: logoHeight),
-                              ),
-                              SizedBox(
-                                  height: constraints.maxHeight < 150 ? 8 : 14),
+                              if (showLogo) ...[
+                                Opacity(
+                                  opacity: 0.92,
+                                  child: _brandLogo(height: logoHeight),
+                                ),
+                                SizedBox(
+                                    height:
+                                        constraints.maxHeight < 150 ? 8 : 14),
+                              ],
                               Text('Bienvenue dans Melophily',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
