@@ -450,9 +450,23 @@ class _PlayerPageState extends State<PlayerPage> {
     final visible = _controller.visibleIndices;
     return Column(
       children: [
+        // ligne 0 : playlist ouverte (menu) | nouvelle playlist
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+          child: Row(
+            children: [
+              Expanded(child: _buildPlaylistSelector()),
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 64,
+                child: _darkBtn('+ PL', _createPlaylistDialog, fg: _kCyan),
+              ),
+            ],
+          ),
+        ),
         // ligne 1 : +FICHIER | +DOSSIER | -TITRE
         Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 6, 3),
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 3),
           child: Row(
             children: [
               Expanded(
@@ -614,6 +628,10 @@ class _PlayerPageState extends State<PlayerPage> {
                             setState(() => _focusedVisibleIndex = i);
                             _controller.playAt(realIndex);
                           },
+                          onSecondaryTapDown: (details) {
+                            setState(() => _focusedVisibleIndex = i);
+                            _showTrackMenu(details.globalPosition, realIndex);
+                          },
                           child: Container(
                             height: 28,
                             color: isPlaying
@@ -663,6 +681,199 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
       ],
     );
+  }
+
+  // ── playlists multiples ───────────────────────────────────────────────────
+  static const _menuText = TextStyle(color: Colors.white, fontSize: 12);
+
+  Widget _buildPlaylistSelector() {
+    final lists = _controller.playlists;
+    return PopupMenuButton<String>(
+      tooltip: 'Changer de playlist',
+      color: const Color(0xFF1A1A1A),
+      onSelected: (value) async {
+        if (value == 'rename') {
+          final name = await _askText('Renommer la playlist',
+              initial: _controller.activePlaylistName);
+          if (name != null) {
+            await _controller.renamePlaylist(_controller.activePlaylistId, name);
+          }
+        } else if (value == 'delete') {
+          await _deleteActivePlaylist();
+        } else {
+          await _controller.switchPlaylist(value);
+        }
+      },
+      itemBuilder: (context) => [
+        for (final m in lists)
+          PopupMenuItem<String>(
+            value: m.id,
+            height: 32,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  child: m.id == _controller.activePlaylistId
+                      ? const Icon(Icons.check, size: 14, color: _kCyan)
+                      : null,
+                ),
+                Flexible(
+                  child: Text(m.name,
+                      overflow: TextOverflow.ellipsis, style: _menuText),
+                ),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+            value: 'rename',
+            height: 32,
+            child: Text('Renommer la playlist ouverte…', style: _menuText)),
+        PopupMenuItem<String>(
+            value: 'delete',
+            enabled: lists.length > 1,
+            height: 32,
+            child: const Text('Supprimer la playlist ouverte…',
+                style: _menuText)),
+      ],
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1A1A),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _controller.activePlaylistName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: _kCyan, fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white54),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _askText(String title, {String initial = ''}) async {
+    final field = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A1A),
+        title: Text(title,
+            style: const TextStyle(color: Colors.white, fontSize: 15)),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('ANNULER')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, field.text),
+              child: const Text('OK')),
+        ],
+      ),
+    );
+    field.dispose();
+    return result;
+  }
+
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(message), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _createPlaylistDialog() async {
+    final name = await _askText('Nouvelle playlist');
+    if (name == null || !mounted) return;
+    await _controller.createPlaylist(name);
+  }
+
+  Future<void> _deleteActivePlaylist() async {
+    final name = _controller.activePlaylistName;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A1A),
+        title: Text('Supprimer « $name » ?',
+            style: const TextStyle(color: Colors.white, fontSize: 15)),
+        content: const Text('Les fichiers audio ne sont pas touchés.',
+            style: TextStyle(color: Colors.white70, fontSize: 12)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ANNULER')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('SUPPRIMER')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _controller.deletePlaylist(_controller.activePlaylistId);
+    }
+  }
+
+  /// Clic droit sur un titre : le copier dans une autre playlist (ou une
+  /// nouvelle), ou le retirer de celle-ci.
+  Future<void> _showTrackMenu(Offset position, int realIndex) async {
+    if (realIndex >= _controller.playlist.length) return;
+    final track = _controller.playlist[realIndex];
+    final others = _controller.playlists
+        .where((m) => m.id != _controller.activePlaylistId)
+        .toList();
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final choice = await showMenu<String>(
+      context: context,
+      color: const Color(0xFF1A1A1A),
+      position: RelativeRect.fromRect(
+          position & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        for (final m in others)
+          PopupMenuItem<String>(
+              value: 'add:${m.id}',
+              height: 32,
+              child: Text('Ajouter à « ${m.name} »', style: _menuText)),
+        const PopupMenuItem<String>(
+            value: 'new',
+            height: 32,
+            child: Text('Ajouter à une nouvelle playlist…', style: _menuText)),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+            value: 'remove',
+            height: 32,
+            child: Text('Retirer de cette playlist', style: _menuText)),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
+      await _controller.removeAt(realIndex);
+    } else if (choice == 'new') {
+      final name = await _askText('Nouvelle playlist');
+      if (name == null || !mounted) return;
+      await _controller.createPlaylist(name, first: track, open: false);
+      _notify('Ajouté à la nouvelle playlist');
+    } else if (choice.startsWith('add:')) {
+      final id = choice.substring(4);
+      final target = _controller.playlists.firstWhere((m) => m.id == id);
+      final added = await _controller.addTrackToPlaylist(realIndex, id);
+      _notify(added
+          ? 'Ajouté à « ${target.name} »'
+          : 'Déjà dans « ${target.name} »');
+    }
   }
 
   // ── panel central (cover vignette + info + VU + progress) ─────────────────

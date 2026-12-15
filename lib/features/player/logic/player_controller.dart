@@ -28,7 +28,8 @@ class PlayerController extends ChangeNotifier {
   final StorageService _storageService;
   final LibraryService _libraryService;
 
-  final List<Track> _playlist = [];
+  final List<Track> _playlist = []; // the open playlist: everything below plays and edits this one
+  PlaylistIndex _index = PlaylistIndex.initial();
   PlayerStateModel _state = PlayerStateModel();
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<bool>? _playingStateSub;
@@ -45,6 +46,11 @@ class PlayerController extends ChangeNotifier {
   String _cachedCoverB64 = '';
 
   List<Track> get playlist => List.unmodifiable(_playlist);
+  List<PlaylistMeta> get playlists => List.unmodifiable(_index.lists);
+  String get activePlaylistId => _index.activeId;
+  String get activePlaylistName => _activeMeta.name;
+  PlaylistMeta get _activeMeta =>
+      _index.lists.firstWhere((m) => m.id == _index.activeId);
   bool get ready => _ready;
   bool get isPaused => _isPaused;
   bool get isShuffled => _state.isShuffled;
@@ -112,9 +118,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    _index = await _storageService.loadPlaylistIndex();
     _playlist
       ..clear()
-      ..addAll(await _storageService.loadPlaylist());
+      ..addAll(await _storageService.loadPlaylist(_index.activeId));
     _state = await _storageService.loadState();
     if (_state.currentIndex >= _playlist.length) {
       _state.currentIndex = _playlist.isEmpty ? 0 : _playlist.length - 1;
@@ -177,7 +184,9 @@ class PlayerController extends ChangeNotifier {
 
   // Full persist: playlist (with cover art) + state. Only call when playlist changes.
   Future<void> _persist() async {
-    await _storageService.savePlaylist(_playlist);
+    _activeMeta.index = _state.currentIndex;
+    await _storageService.savePlaylist(_index.activeId, _playlist);
+    await _storageService.savePlaylistIndex(_index);
     await _storageService.saveState(_state);
   }
 
@@ -353,24 +362,138 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> removeCurrent() async {
-    if (_playlist.isEmpty) return;
-    final removed = _state.currentIndex;
-    _playlist.removeAt(removed);
+  Future<void> removeCurrent() => removeAt(_state.currentIndex);
+
+  /// Takes the track at [index] out of the open playlist. Taking out the one
+  /// playing moves on to the one that takes its place; taking out another leaves
+  /// the music alone.
+  Future<void> removeAt(int index) async {
+    if (index < 0 || index >= _playlist.length) return;
+    final wasPlaying = index == _state.currentIndex;
+    _state.currentIndex = indexAfterRemoval(
+      current: _state.currentIndex,
+      removed: index,
+      newLength: _playlist.length - 1,
+    );
+    _playlist.removeAt(index);
     _nextPlanner.invalidate(); // les index ont bougé
     if (_playlist.isEmpty) {
-      _state.currentIndex = 0;
       _state.positionMs = 0;
       await _audioService.stop();
       _isPaused = true;
-    } else {
-      if (_state.currentIndex >= _playlist.length) {
-        _state.currentIndex = _playlist.length - 1;
-      }
+    } else if (wasPlaying) {
       await playAt(_state.currentIndex);
+    } else if (_hasPlayed) {
+      _schedulePreload(); // the track that comes next may have changed
     }
     await _persist();
     notifyListeners();
+  }
+
+  // ── several playlists ────────────────────────────────────────────────────
+  // The open playlist lives in [_playlist]; the others stay in storage until
+  // opened, so a big library costs memory once, not once per playlist.
+
+  String _newPlaylistId() {
+    var max = 0;
+    for (final m in _index.lists) {
+      final n = int.tryParse(m.id) ?? 0;
+      if (n > max) max = n;
+    }
+    return '${max + 1}';
+  }
+
+  String _uniqueName(String wanted) {
+    var base = wanted.trim();
+    if (base.isEmpty) base = 'Playlist ${_index.lists.length + 1}';
+    var name = base;
+    var n = 2;
+    while (_index.lists.any((m) => m.name.toLowerCase() == name.toLowerCase())) {
+      name = '$base ($n)';
+      n++;
+    }
+    return name;
+  }
+
+  /// Opens another playlist. Playback stops, as it does when the list is
+  /// emptied: the track playing belonged to the list being left.
+  Future<void> switchPlaylist(String id) async {
+    if (id == _index.activeId || !_index.lists.any((m) => m.id == id)) return;
+    _importGeneration++; // an import still reading tags belongs to the list being left
+    _activeMeta.index = _state.currentIndex;
+    await _storageService.savePlaylist(_index.activeId, _playlist);
+    final tracks = await _storageService.loadPlaylist(id);
+    _index.activeId = id;
+    _playlist
+      ..clear()
+      ..addAll(tracks);
+    _nextPlanner.invalidate();
+    _state.currentIndex = _playlist.isEmpty
+        ? 0
+        : _activeMeta.index.clamp(0, _playlist.length - 1);
+    _state.positionMs = 0;
+    _state.searchQuery = '';
+    _isPaused = true;
+    _hasPlayed = false;
+    await _audioService.stop();
+    await _persist();
+    notifyListeners();
+  }
+
+  /// Creates a playlist, optionally starting with [first]. By default it is
+  /// opened, so that +FICHIER and +DOSSIER fill it. Returns its id.
+  Future<String> createPlaylist(
+    String name, {
+    Track? first,
+    bool open = true,
+  }) async {
+    final id = _newPlaylistId();
+    _index.lists.add(PlaylistMeta(id: id, name: _uniqueName(name)));
+    await _storageService.savePlaylist(id, first == null ? [] : [first]);
+    await _storageService.savePlaylistIndex(_index);
+    notifyListeners();
+    if (open) await switchPlaylist(id);
+    return id;
+  }
+
+  Future<void> renamePlaylist(String id, String name) async {
+    final i = _index.lists.indexWhere((m) => m.id == id);
+    if (i < 0 || name.trim().isEmpty) return;
+    final others = _index.lists.where((m) => m.id != id);
+    final wanted = name.trim();
+    if (others.any((m) => m.name.toLowerCase() == wanted.toLowerCase())) return;
+    _index.lists[i].name = wanted;
+    await _storageService.savePlaylistIndex(_index);
+    notifyListeners();
+  }
+
+  /// Deletes a playlist (never the last one). Deleting the open one opens the
+  /// first of the others.
+  Future<void> deletePlaylist(String id) async {
+    if (_index.lists.length < 2 || !_index.lists.any((m) => m.id == id)) return;
+    if (id == _index.activeId) {
+      await switchPlaylist(_index.lists.firstWhere((m) => m.id != id).id);
+    }
+    _index.lists.removeWhere((m) => m.id == id);
+    await _storageService.deletePlaylist(id);
+    await _storageService.savePlaylistIndex(_index);
+    notifyListeners();
+  }
+
+  /// Copies the track at [index] of the open playlist into another one, unless
+  /// that one already has it. Returns whether it was added.
+  Future<bool> addTrackToPlaylist(int index, String targetId) async {
+    if (index < 0 || index >= _playlist.length) return false;
+    if (targetId == _index.activeId ||
+        !_index.lists.any((m) => m.id == targetId)) {
+      return false;
+    }
+    final track = _playlist[index];
+    final target = await _storageService.loadPlaylist(targetId);
+    if (target.any((t) => t.path == track.path)) return false;
+    target.add(track);
+    await _storageService.savePlaylist(targetId, target);
+    return true;
   }
 
   Future<void> clearPlaylist() async {
@@ -433,4 +556,19 @@ class PlayerController extends ChangeNotifier {
 
   String exportPlaylistJson() =>
       jsonEncode(_playlist.map((t) => t.toJson()).toList());
+}
+
+/// Where the playing track sits after the one at [removed] leaves a playlist
+/// that now holds [newLength]: one place earlier if the removed one was before
+/// it, the same place (so the next track) if it was the playing one, unchanged
+/// if it was after.
+@visibleForTesting
+int indexAfterRemoval({
+  required int current,
+  required int removed,
+  required int newLength,
+}) {
+  if (newLength <= 0) return 0;
+  if (removed < current) return current - 1;
+  return current.clamp(0, newLength - 1);
 }
