@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.6.1] - 2026-12-16
+
+### Corrections
+- **Playlist plus lisible en plein écran** : la barre du bas avait une hauteur fixe de 220 px, qui ne laissait qu'environ trois titres visibles. La colonne playlist grandit maintenant avec la fenêtre (45 % de la hauteur, entre 220 et 520 px) ; le panneau central et les commandes gardent leur hauteur et la pochette reste visible au-dessus. Playlist fermée, le volet de réouverture ne dépasse plus de la barre.
+
 ## [2.6.0] - 2026-12-16
 
 ### Nouveautés
