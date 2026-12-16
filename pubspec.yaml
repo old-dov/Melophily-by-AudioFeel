@@ -1,7 +1,7 @@
 name: onlyaudio_by_audiofeel
 description: Melophily by AudioFeel desktop player
 publish_to: "none"
-version: 2.5.1+1
+version: 2.6.0+1
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -45,7 +45,7 @@ msix_config:
   publisher_display_name: Block Rocking Bytes
   identity_name: BlockRockingBytes.Melophily
   publisher: CN=D4F08B06-6E8B-41B0-A62A-9E76FDBBA164
-  msix_version: 2.5.1.0
+  msix_version: 2.6.0.0
   logo_path: screenshots\onlyaudio_cover_600x600.png
   capabilities: privateNetworkClientServer
   languages: fr-fr, en-us

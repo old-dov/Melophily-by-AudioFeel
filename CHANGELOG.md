@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.6.0] - 2026-12-16
+
+### Nouveautés
+- **Plusieurs playlists nommées** : un sélecteur en haut du panneau ouvre une playlist, « + PL » en crée une, et celle qui est ouverte peut être renommée ou supprimée (jamais la dernière). Ajouter des fichiers ne vide plus la liste en cours.
+- **Clic droit sur un titre** : l'ajouter à une autre playlist ou à une nouvelle, ou le retirer de celle-ci. L'ajout copie le titre et ne touche pas à la lecture.
+- La playlist que chaque installation possède déjà devient « Playlist 1 » et garde sa clé de stockage : rien n'est copié ni perdu, et une ancienne version la relit.
+
+### Corrections
+- **Plantage à l'ajout d'un dossier** (code `0xc0000005`, observé le 15/12) : `file_picker` passe en 9.0.1, dont le sélecteur de dossier tourne dans son propre isolate. À confirmer à l'usage : le plantage n'est pas prouvé corrigé.
+- Retirer un titre situé avant celui qui joue ne relance plus la musique.
+- Le bloc d'accueil d'une playlist vide ne déborde plus.
+
+### Remarque
+- Ouvrir une autre playlist arrête la lecture, comme le fait vider la liste.
+- « OUVRIR PL » et « SAUVER PL » restent inactifs.
+
 ## [2.5.1] - 2026-11-24
 
 ### Nouveautés
