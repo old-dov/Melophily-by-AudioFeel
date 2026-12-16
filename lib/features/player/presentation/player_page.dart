@@ -375,19 +375,30 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   // ── barre du bas ──────────────────────────────────────────────────────────
+  /// The bar used to be a fixed 220 px, which left about three rows for the playlist even in
+  /// full screen. Only the playlist column grows now (45 % of the window, between the old height
+  /// and a ceiling); the centre and the controls keep their 220 px at the bottom, so the cover
+  /// shows above them instead of a dark void.
+  static const double _barMinHeight = 220;
+  static const double _barMaxHeight = 520;
+  static const Color _barColor = Color(0xEA080808);
+
+  double _playlistHeight(double windowHeight) =>
+      (windowHeight * 0.45).clamp(_barMinHeight, _barMaxHeight);
+
   Widget _buildBottomBar() {
-    return Container(
-      color: const Color(0xEA080808),
-      height: 220,
+    return SizedBox(
+      height: _playlistHeight(MediaQuery.sizeOf(context).height),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Playlist avec animation d'ouverture/fermeture
+          // Playlist avec animation d'ouverture/fermeture, sur toute la hauteur
           ClipRect(
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeInOut,
               width: _playlistVisible ? 320 : 0,
+              color: _barColor,
               child: OverflowBox(
                 maxWidth: 320,
                 minWidth: 320,
@@ -397,46 +408,70 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           // Volet toggle playlist
-          GestureDetector(
-            onTap: () => setState(() => _playlistVisible = !_playlistVisible),
-            child: Container(
-              width: 14,
-              color: const Color(0xFF111111),
-              child: Center(
-                child: Icon(
-                  _playlistVisible ? Icons.chevron_left : Icons.chevron_right,
-                  size: 14,
-                  color: Colors.white24,
+          // Playlist fermée : le volet ne garde que la hauteur d'origine, en bas
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: GestureDetector(
+              onTap: () => setState(() => _playlistVisible = !_playlistVisible),
+              child: Container(
+                width: 14,
+                height: _playlistVisible ? double.infinity : _barMinHeight,
+                color: const Color(0xFF111111),
+                child: Center(
+                  child: Icon(
+                    _playlistVisible ? Icons.chevron_left : Icons.chevron_right,
+                    size: 14,
+                    color: Colors.white24,
+                  ),
                 ),
               ),
             ),
           ),
-          Expanded(child: _buildCenterPanel()),
-          // Volet toggle contrôles
-          GestureDetector(
-            onTap: () => setState(() => _controlsVisible = !_controlsVisible),
-            child: Container(
-              width: 14,
-              color: const Color(0xFF111111),
-              child: Center(
-                child: Icon(
-                  _controlsVisible ? Icons.chevron_right : Icons.chevron_left,
-                  size: 14,
-                  color: Colors.white24,
+          // Centre et contrôles : hauteur d'origine, collés en bas
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                color: _barColor,
+                height: _barMinHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _buildCenterPanel()),
+                    // Volet toggle contrôles
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _controlsVisible = !_controlsVisible),
+                      child: Container(
+                        width: 14,
+                        color: const Color(0xFF111111),
+                        child: Center(
+                          child: Icon(
+                            _controlsVisible
+                                ? Icons.chevron_right
+                                : Icons.chevron_left,
+                            size: 14,
+                            color: Colors.white24,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ClipRect(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeInOut,
+                        width: _controlsVisible ? 200 : 0,
+                        child: OverflowBox(
+                          maxWidth: 200,
+                          minWidth: 200,
+                          alignment: Alignment.centerRight,
+                          child:
+                              SizedBox(width: 200, child: _buildControlsPanel()),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
-          ),
-          ClipRect(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeInOut,
-              width: _controlsVisible ? 200 : 0,
-              child: OverflowBox(
-                maxWidth: 200,
-                minWidth: 200,
-                alignment: Alignment.centerRight,
-                child: SizedBox(width: 200, child: _buildControlsPanel()),
               ),
             ),
           ),
